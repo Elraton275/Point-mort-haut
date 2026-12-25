@@ -58,9 +58,15 @@ Les modèles sont sous CC BY 4.0 selon leur page d'origine. Garder les crédits 
 - `src/three/vrai.ts`, `public/organes/` : moteurs et organes modélisés par des tiers. `src/data/i4.json` : cinématique et noms des 211 pièces (Engine Atlas).
 - `src/three/env.ts`, `public/env/` : décors photographiés Poly Haven (CC0).
 
+## Cinéma
+
+- `src/three/v8.ts` : V8 biturbo à turbos dans le V, vilebrequin en croix, ordre 1-3-7-2-6-5-4-8. Aussi dans « Démonter, Moteurs réalistes ».
+- `src/three/cine.ts` : séquence de 56 s. `CHAP` = textes, `P` = états animés, `REGIME` = régime moteur, `PLANS` = caméras. Tout dépend du temps `t`.
+- `src/ui/Cinema.tsx` : commandes, couleurs et son synthétisé.
+
 ## Site en ligne
 
-GitHub Pages sert la racine de la branche `main` : `index.html`, `assets/`, `cars/`, `models/`, `env/`, `organes/`, `biblio/` et `biblio.json` sont générés, ne pas les modifier à la main. Le code est dans `code-source/` (les chemins cités plus haut partent de ce dossier). Pour régénérer :
+GitHub Pages sert la racine de la branche `main` : `index.html`, `assets/`, `cars/`, `models/`, `env/`, `organes/`, `biblio/`, `cinema.webp` et `biblio.json` sont générés, ne pas les modifier à la main. Le code est dans `code-source/` (les chemins cités plus haut partent de ce dossier). Pour régénérer :
 
 ```
 cd code-source

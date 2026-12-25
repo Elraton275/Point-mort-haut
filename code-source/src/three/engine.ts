@@ -9,7 +9,7 @@ const mod = (a: number, n: number) => ((a % n) + n) % n
 const lift = (psi: number, [o, c]: number[]) => { let p = psi; if (o > 360 - 20 && psi < c - 720) p += 720; return p > o && p < c ? Math.sin(Math.PI * (p - o) / (c - o)) ** 2 : 0 }
 
 /** Boucle de courroie ou de chaîne animée par le vilebrequin */
-function loop(circles: { y: number; z: number; r: number }[], x: number, pitch: number, geo: THREE.BufferGeometry, mat: THREE.Material) {
+export function loop(circles: { y: number; z: number; r: number }[], x: number, pitch: number, geo: THREE.BufferGeometry, mat: THREE.Material) {
   const path = beltPath(circles, x), L = path.getLength(), N = 480, tab = Array.from({ length: N + 1 }, (_, i) => path.getPointAt(Math.min(.99999, i / N)))
   const n = Math.round(L / pitch), im = new THREE.InstancedMesh(geo, mat, n), M = new THREE.Matrix4(), q = new THREE.Quaternion(), ax = v3(1, 0, 0), one = v3(1, 1, 1), p = v3()
   im.frustumCulled = false
