@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CONNUES, MECA, article, cherche, credits, introMarque, lien, marques, modeles, photoDe, Absent, type Article, type Langue, type Marque, type Page, type Photo } from '../data/wiki'
+import { CONNUES, MECA, article, cherche, credits, images, introMarque, lien, marques, modeles, photoDe, Absent, type Article, type Langue, type Marque, type Page, type Photo } from '../data/wiki'
 import { biblio, voiture3D, type Fiche3D } from '../three/biblio'
 import { getStage } from '../three/stage'
 import { DECORS, type Decor } from '../three/env'
@@ -17,7 +17,7 @@ export function Wiki() {
   const [l, setL] = useState<Marque[] | null>(null), [er, setEr] = useState<unknown>(null), [q, setQ] = useState(''), [res, setRes] = useState<Page[] | null>(null), [n, setN] = useState(0)
   useEffect(() => { let off = false; setEr(null); marques().then(x => off || setL(x)).catch(e => off || setEr(e)); return () => { off = true } }, [n])
   useEffect(() => { if (q.trim().length < 3) { setRes(null); return } let off = false; const t = setTimeout(() => cherche(`${q.trim()} automobile`, 24).then(r => off || setRes(r.filter(p => p.img || /auto|voiture|modèle|berline|coup/i.test(p.d ?? '')))).catch(() => off || setRes([])), 450); return () => { off = true; clearTimeout(t) } }, [q])
-  const top = new Set(CONNUES.map(norm)), all: Marque[] = l ?? CONNUES.map(x => ({ n: x, cat: `Catégorie:Automobile ${x}`, pages: 0 })), f = all.filter(m => !q || norm(m.n).includes(norm(q))), A = f.filter(m => top.has(norm(m.n))), B = f.filter(m => !top.has(norm(m.n))), Li = ({ x }: { x: Marque }) => <a className="mq" href={'#marque-' + encodeURIComponent(x.n)}><b>{x.n}</b>{x.pages > 0 && <span className="dim sm">{fr(x.pages)} articles</span>}</a>
+  const top = new Set(CONNUES.map(norm)), all: Marque[] = l ?? CONNUES.map(x => ({ n: x, cat: `Catégorie:Automobile ${x}`, pages: 0 })), f = all.filter(m => !q || norm(m.n).includes(norm(q))), A = f.filter(m => top.has(norm(m.n))), B = f.filter(m => !top.has(norm(m.n))), Li = ({ x }: { x: Marque }) => <a className="mq" href={'#marque-' + encodeURIComponent(x.n)}><b>{x.n}</b>{x.pages > 0 && <span className="dim sm">{fr(x.pages)} article{x.pages > 1 ? 's' : ''}</span>}</a>
   return <div className="wrap"><h1>Autowiki</h1><p className="lead">{l ? `${l.length} constructeurs` : 'Tous les constructeurs'}, leurs modèles, leur histoire et de vraies photos. Textes et images viennent de Wikipédia, en direct.</p>
     <div className="find"><input id="wq" className="in" type="search" placeholder="Une marque ou un modèle : Renault 5, F40, Supra…" aria-label="Rechercher une voiture" value={q} onChange={e => setQ(e.target.value)} /></div>
     {res && <section style={{ marginTop: 26 }}><h2>Modèles trouvés</h2>{res.length ? <div className="cars dense">{res.map(p => <Carte key={p.t} p={p} />)}</div> : <p style={{ marginTop: 8 }}>Rien trouvé pour « {q} ».</p>}</section>}
@@ -45,7 +45,7 @@ export function PageMarque({ id }: { id: string }) {
 export function PageAuto({ id }: { id: string }) {
   const en = id.startsWith('en:'), l: Langue = en ? 'en' : 'fr'; let t = en ? id.slice(3) : id; try { t = decodeURIComponent(t) } catch { /* déjà lisible */ }
   const [a, setA] = useState<Article | null>(null), [ph, setPh] = useState<Photo[]>([]), [er, setEr] = useState<unknown>(null), [k, setK] = useState(0), [d3, setD3] = useState<Fiche3D[]>([]), [tout, setTout] = useState(false)
-  useEffect(() => { let off = false; setA(null); setPh([]); setEr(null); setTout(false); article(t, l).then(x => { if (off) return; setA(x); setPh(x.photos); if (x.photos.length) credits(l, x.photos).then(p => off || setPh(p)).catch(() => {}); biblio().then(b => off || setD3(proches(b, x.t))).catch(() => {}) }).catch(e => off || setEr(e)); return () => { off = true } }, [t, l, k])
+  useEffect(() => { let off = false; setA(null); setPh([]); setEr(null); setTout(false); article(t, l).then(x => { if (off) return; setA(x); setPh(x.photos); (x.photos.length ? credits(l, x.photos) : images(l, x.t)).then(p => off || setPh(p)).catch(() => {}); biblio().then(b => off || setD3(proches(b, x.t))).catch(() => {}) }).catch(e => off || setEr(e)); return () => { off = true } }, [t, l, k])
   const meca = useMemo(() => a ? MECA.filter(m => m[0].test(a.texte)) : [], [a])
   if (er) return <div className="wrap"><a className="dim sm" href="#wiki">Autowiki</a><h1>{t}</h1><Rate e={er} re={() => setK(k + 1)} /></div>
   if (!a) return <div className="wrap"><a className="dim sm" href="#wiki">Autowiki</a><h1>{t}</h1><p className="dim" style={{ marginTop: 16 }}>Chargement de l’article…</p></div>
@@ -67,7 +67,7 @@ function Galerie({ p }: { p: Photo[] }) {
 /** Vraies photos pour une voiture du catalogue détaillé. */
 export function PhotosReelles({ q, t }: { q: string; t: RegExp }) {
   const [a, setA] = useState<Article | null>(null), [ph, setPh] = useState<Photo[]>([])
-  useEffect(() => { let off = false; setA(null); setPh([]); cherche(q, 8).then(r => { const p = r.find(x => t.test(x.t)) ?? r[0]; return p ? article(p.t, 'fr') : null }).then(async x => { if (off || !x) return; setA(x); setPh(x.photos); const c = await credits('fr', x.photos); off || setPh(c) }).catch(() => {}); return () => { off = true } }, [q])
+  useEffect(() => { let off = false; setA(null); setPh([]); cherche(q, 8).then(r => { const p = r.find(x => t.test(x.t)) ?? r[0]; return p ? article(p.t, 'fr') : null }).then(async x => { if (off || !x) return; setA(x); setPh(x.photos); const c = await (x.photos.length ? credits('fr', x.photos) : images('fr', x.t)); off || setPh(c) }).catch(() => {}); return () => { off = true } }, [q])
   return a && ph.length ? <section style={{ marginTop: 40 }}><h2>Photos réelles</h2><Galerie p={ph} /><p style={{ marginTop: 10 }}><a href={lien(a.t)}>Lire l’article complet : {a.t}</a></p></section> : null
 }
 const RECH: Record<string, [string, RegExp]> = { piston: ['Piston moteur à combustion', /^Piston/i], bielle: ['Bielle moteur', /^Bielle/i], bloc: ['Bloc-moteur', /bloc/i], culasse: ['Culasse moteur', /^Culasse/i], cylindre: ['Cylindre moteur', /^Cylindre/i], boite: ['Boîte de vitesses', /^Bo[iî]te de/i], disque: ['Frein à disque', /^Frein à disque/i], etrier: ['Frein à disque étrier', /^Frein/i], 'volant-moteur': ['Volant moteur', /^Volant (moteur|d'inertie)/i], pneu: ['Pneumatique véhicule', /^Pneu/i], jante: ['Jante automobile', /^Jante/i], coque: ['Monocoque automobile', /^Monocoque/i], volant: ['Volant automobile', /^Volant/i], distribution: ['Distribution moteur à explosion chaîne courroie', /distribution/i] }

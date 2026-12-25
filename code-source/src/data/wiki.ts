@@ -17,7 +17,7 @@ export const CONNUES = 'Abarth|Acura|Alfa Romeo|Alpine|Aston Martin|Audi|Bentley
 export interface Marque { n: string; cat: string; pages: number }
 export async function marques(): Promise<Marque[]> {
   const o: Marque[] = []; let c: Record<string, string> = {}
-  for (let i = 0; i < 6; i++) { const r = await api('fr', { action: 'query', generator: 'categorymembers', gcmtitle: CAT, gcmtype: 'subcat', gcmlimit: 500, prop: 'categoryinfo', cilimit: 500, ...c } as never); for (const p of r.query?.pages ?? []) { const n = p.title.replace(/^Catégorie:/, '').replace(/^(?:Automobiles?|Modèles?(?: d'automobile)?)\s+(?:de |d['’]|du )?/, '').trim(); if (n) o.push({ n, cat: p.title, pages: (p.categoryinfo?.pages ?? 0) }) } if (!r.continue) break; c = r.continue }
+  for (let i = 0; i < 6; i++) { const r = await api('fr', { action: 'query', generator: 'categorymembers', gcmtitle: CAT, gcmtype: 'subcat', gcmlimit: 500, prop: 'categoryinfo', cilimit: 500, ...c } as never); for (const p of r.query?.pages ?? []) { const n = p.title.replace(/^Catégorie:/, '').replace(/^(?:Automobiles?|Modèles?(?: d'automobile)?)\s+(?:de |d['’]|du )?/, '').trim(); if (n && !/^(dessin|voitures? )/i.test(n)) o.push({ n, cat: p.title, pages: (p.categoryinfo?.pages ?? 0) }) } if (!r.continue) break; c = r.continue }
   if (!o.length) throw new Error('liste vide'); return o.sort((a, b) => a.n.localeCompare(b.n, 'fr', { sensitivity: 'base' }))
 }
 const HORS = /^(Liste|Portail|Modèle|Aide|Projet|Discussion)[ :]/i
@@ -48,8 +48,8 @@ export async function article(titre: string, l: Langue): Promise<Article> {
   const r = await api(l, { action: 'parse', page: titre, prop: 'text|langlinks|displaytitle', redirects: 1, disableeditsection: 1, disablelimitreport: 1 }), t = r.parse.title as string, d = new DOMParser().parseFromString(r.parse.text, 'text/html'), root = d.querySelector('.mw-parser-output') ?? d.body
   /* fiche technique : l'encadré de l'article */
   const box = root.querySelector('.infobox, .infobox_v2, .infobox_v3'), fiche: [string, string][] = []; let photo: string | undefined
-  if (box) { box.querySelectorAll('style,script,.reference,.noprint').forEach(e => e.remove()); box.querySelectorAll('br').forEach(b => b.replaceWith(' · ')); box.querySelectorAll('li').forEach(e => e.append(' · ')); box.querySelectorAll('tr').forEach(tr => { const th = tr.querySelector('th'), td = tr.querySelector('td'); if (th && td) { const a = txt(th), b = txt(td).replace(/(\s*·\s*)+/g, ' · ').replace(/^ · | · $/g, '').replace(/: · /g, ': '); if (a && b && a.length < 60 && b.length < 400) fiche.push([a, b]) } }); photo = grand(box.querySelector('img')) }
-  const photos: Photo[] = [], vus = new Set<string>(), ajoute = (im: HTMLImageElement | null, leg: string) => { if (!im) return; const f = fichier(im); if (!f || vus.has(f) || /\.(svg|gif)$/i.test(f) || /(logo|flag|drapeau|icon|map|carte)/i.test(f) || (+(im.getAttribute('width') ?? 200) < 90)) return; vus.add(f); photos.push({ f, src: https(im.getAttribute('src') ?? ''), grand: grand(im)!, legende: leg }) }
+  if (box) { box.querySelectorAll('style,script,.reference,.noprint').forEach(e => e.remove()); box.querySelectorAll('sup').forEach(e => { const v = e.textContent?.trim(); if (v === '3' || v === '2') e.textContent = v === '3' ? '³' : '²' }); box.querySelectorAll('br').forEach(b => b.replaceWith(' · ')); box.querySelectorAll('li').forEach(e => e.append(' · ')); box.querySelectorAll('tr').forEach(tr => { const th = tr.querySelector('th'), td = tr.querySelector('td'); if (th && td) { const a = txt(th), b = txt(td).replace(/(\s*·\s*)+/g, ' · ').replace(/^ · | · $/g, '').replace(/: · /g, ': '); if (a && b && a.length < 60 && b.length < 400) fiche.push([a, b]) } }); photo = grand(box.querySelector('img')) }
+  const photos: Photo[] = [], vus = new Set<string>(), ajoute = (im: HTMLImageElement | null, leg: string) => { if (!im) return; const f = fichier(im); if (!f || !grand(im) || vus.has(f) || HORSPHOTO.test(f) || (+(im.getAttribute('width') ?? 200) < 90)) return; vus.add(f); photos.push({ f, src: srcDe(im), grand: grand(im)!, legende: leg }) }
   if (box) box.querySelectorAll('img').forEach(i => { const e = i.closest('td,div')?.nextElementSibling; ajoute(i, e && !e.matches('table') && !e.querySelector('table,th') ? txt(e).slice(0, 160) : '') })
   root.querySelectorAll('figure, .thumb, li.gallerybox').forEach(e => ajoute(e.querySelector('img'), txt(e.querySelector('figcaption, .thumbcaption, .gallerytext')).slice(0, 220)))
   root.querySelectorAll(JETER).forEach(e => e.remove()); root.querySelectorAll('figure, .thumb, ul.gallery, .gallery').forEach(e => e.remove())
@@ -65,12 +65,21 @@ export async function article(titre: string, l: Langue): Promise<Article> {
   return { t, langue: l, resume: txt(p1), fiche, photo, html: net.innerHTML, plan, photos: photos.slice(0, 40), autres: nl ? { langue: l === 'fr' ? 'en' : 'fr', t: nl.title } : null, texte: txt(net), url: `https://${l}.wikipedia.org/wiki/${encodeURIComponent(t.replace(/ /g, '_'))}` }
 }
 export const lien = (t: string, l: Langue = 'fr') => `#auto-${l === 'en' ? 'en:' : ''}${encodeURIComponent(t)}`
-const fichier = (i: Element | null) => { const s = i?.getAttribute('src') ?? '', m = s.match(/upload\.wikimedia\.org\/wikipedia\/[^/]+\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/]+)/); if (!m) return ''; try { return decodeURIComponent(m[1]).replace(/_/g, ' ') } catch { return '' } }
+const srcDe = (i: Element | null) => { if (!i) return ''; for (const k of ['src', 'data-src', 'data-mw-src']) { const v = i.getAttribute(k); if (v && !v.startsWith('data:')) return https(v) } return https((i.getAttribute('srcset') ?? '').split(/\s/)[0]) }
+const propre = (t: string) => { try { return decodeURIComponent(t).replace(/_/g, ' ').trim() } catch { return '' } }
+/** nom du fichier : lien vers sa page, attribut de la description, sinon adresse de l'image */
+const fichier = (i: Element | null) => { if (!i) return ''; const h = i.closest('a')?.getAttribute('href') ?? '', r = i.getAttribute('resource') ?? '', m = (h + ' ' + r).match(/(?:Fichier|File|Image)(?::|%3A)([^?#\s]+)/i) ?? srcDe(i).match(/wikimedia\.org\/wikipedia\/[^/]+\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/); return m ? propre(m[1]) : '' }
 /** vignette de 960 px : une des largeurs standard servies par Wikimedia */
-const grand = (i: Element | null) => { const s = https(i?.getAttribute('src') ?? ''); if (!/^https:\/\/upload\.wikimedia\.org\//.test(s)) return undefined; const m = s.match(/\/(\d+)px-/); return m && +m[1] < 960 ? s.replace(/\/\d+px-/, '/960px-') : s }
+const grand = (i: Element | null) => { const s = srcDe(i); if (!/^https:\/\/[\w.-]+\.wikimedia\.org\//.test(s)) return undefined; const m = s.match(/\/(\d+)px-/); return m && +m[1] < 960 ? s.replace(/\/\d+px-/, '/960px-') : s }
+/** secours : les images citées par la page, quand son texte n'en montre aucune d'exploitable */
+export async function images(l: Langue, t: string): Promise<Photo[]> {
+  const r = await api(l, { action: 'query', generator: 'images', titles: t, redirects: 1, gimlimit: 50, prop: 'imageinfo', iiprop: 'url|mime|size|extmetadata', iiurlwidth: 960, iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription' })
+  return (r.query?.pages ?? []).map((p: any) => ({ f: p.title.replace(/^[^:]+:/, ''), x: p.imageinfo?.[0] })).filter(({ f, x }: any) => x?.thumburl && /jpe?g|webp|png/.test(x.mime) && x.width >= 500 && !HORSPHOTO.test(f)).map(({ f, x }: any) => ({ f, src: x.thumburl.replace(/\/960px-/, '/330px-'), grand: x.thumburl, legende: pur(x.extmetadata?.ImageDescription?.value, 160) ?? f.replace(/\.\w+$/, ''), auteur: pur(x.extmetadata?.Artist?.value), licence: pur(x.extmetadata?.LicenseShortName?.value), page: x.descriptionurl }))
+}
+const HORSPHOTO = /\.(svg|gif)$|logo|flag|drapeau|icon|\bmap\b|carte|question|disambig/i
+const pur = (h?: string, n = 80) => h ? txt(new DOMParser().parseFromString(h, 'text/html').body).slice(0, n) || undefined : undefined
 export async function credits(l: Langue, ph: Photo[]): Promise<Photo[]> {
   const m = new Map<string, any>(); for (let i = 0; i < ph.length; i += 40) { const r = await api(l, { action: 'query', titles: ph.slice(i, i + 40).map(p => 'File:' + p.f).join('|'), prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: 960, iiextmetadatafilter: 'Artist|LicenseShortName' }); (r.query?.normalized ?? []).forEach((n: any) => m.set('n:' + n.to, n.from)); for (const p of r.query?.pages ?? []) m.set(p.title.replace(/^[^:]+:/, '').replace(/_/g, ' '), p.imageinfo?.[0]) }
-  const pur = (h?: string) => h ? txt(new DOMParser().parseFromString(h, 'text/html').body).slice(0, 80) : undefined
   return ph.map(p => { const x = m.get(p.f); return x ? { ...p, grand: x.thumburl ?? p.grand, auteur: pur(x.extmetadata?.Artist?.value), licence: pur(x.extmetadata?.LicenseShortName?.value), page: x.descriptionurl } : p })
 }
 /** Pièces expliquées dans le site, repérées dans le texte d'un article. */
