@@ -53,11 +53,12 @@ Les modèles sont sous CC BY 4.0 selon leur page d'origine. Garder les crédits 
 
 ## Site en ligne
 
-GitHub Pages sert le dossier `docs/` de la branche `main`. Pour le régénérer :
+GitHub Pages sert la racine de la branche `main` : `index.html`, `assets/`, `cars/` et `models/` sont générés, ne pas les modifier à la main. Le code est dans `code-source/` (les chemins cités plus haut partent de ce dossier). Pour régénérer :
 
 ```
+cd code-source
 npm install
 node scripts/pack.mjs
 npx vite build
-rm -rf docs && cp -r dist docs && touch docs/.nojekyll
+cp -r dist/* ..
 ```
