@@ -1,0 +1,26 @@
+// Étape A : décode, met à plat, oriente (+X avant), met à l'échelle. Sortie : work/<k>.glb
+import { NodeIO, Document } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
+import { dequantize, metalRough, flatten, clearNodeTransform, prune, weld, unpartition, mergeDocuments } from '@gltf-transform/functions'
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'; import draco from 'draco3dgltf'; import fs from 'fs'
+await MeshoptDecoder.ready; await MeshoptEncoder.ready
+export const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder, 'draco3d.decoder': await draco.createDecoderModule() })
+const C = '/home/claude/models/cand/'
+export const SRC = { g20: [C + 'g20.glb'], e46: [C + 'e46.glb', 1], golf: [C + 'vw-golf.glb', 1], p911: [C + 'p992int.glb'], c4s: [C + 'porsche-911-c4s.glb'], mx5: ['/home/claude/models/ndsrc/scene.gltf', 1], yaris: [C + 'toyota-gr-yaris.glb'], gt500: [C + 'ford-mustang.glb'], roush: [C + 'ford-mustang-roush.glb'], a110: [C + 'a110.glb'], p205: [C + 'p205.glb'] }
+const mul = (m, p, w = 1) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12] * w, m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13] * w, m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14] * w]
+if (process.argv[1].endsWith('norm.mjs')) for (const k of process.argv.slice(2)) {
+  const [f, flip] = SRC[k], d = await io.read(f); if (k === 'a110') { const w = await io.read(C + 'a110w.glb'); mergeDocuments(d, w); const [s0, s1] = d.getRoot().listScenes(); s1.listChildren().forEach(c => s0.addChild(c)); s1.dispose() }
+  await d.transform(dequantize(), metalRough(), unpartition()); const S = d.getRoot().listScenes()[0]
+  const out = []; S.traverse(n => { const m = n.getMesh(); if (!m) return; const path = []; for (let q = n; q && q.getName; q = q.getParentNode()) path.push(q.getName()); const sk = n.getSkin(); let J = null
+    if (sk) { const ib = sk.getInverseBindMatrices(), js = sk.listJoints(); J = js.map((j, i) => { const w = j.getWorldMatrix(), b = ib.getElement(i, []), r = []; for (let c = 0; c < 4; c++) for (let q = 0; q < 4; q++) r[c * 4 + q] = w[q] * b[c * 4] + w[4 + q] * b[c * 4 + 1] + w[8 + q] * b[c * 4 + 2] + w[12 + q] * b[c * 4 + 3]; return r }) }
+    out.push({ n, m, path, M: n.getWorldMatrix(), J }) })
+  let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; const P = []
+  for (const o of out) for (const p of o.m.listPrimitives()) { if (p.getMode() !== 4) continue; const a = p.getAttribute('POSITION').getArray(), nn = p.getAttribute('NORMAL')?.getArray(), q = new Float32Array(a.length), qn = nn && new Float32Array(nn.length); const ja = o.J && p.getAttribute('JOINTS_0'), wa = o.J && p.getAttribute('WEIGHTS_0'); const MM = i => { if (!ja) return o.M; const j = ja.getElement(i / 3, []), w = wa.getElement(i / 3, []), R = new Array(16).fill(0), s = w[0] + w[1] + w[2] + w[3] || 1; for (let k = 0; k < 4; k++) if (w[k]) for (let q = 0; q < 16; q++) R[q] += o.J[j[k]][q] * w[k] / s; return R }
+    for (let i = 0; i < a.length; i += 3) { const M = MM(i), r = mul(M, [a[i], a[i + 1], a[i + 2]]); q.set(r, i); for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], r[c]); hi[c] = Math.max(hi[c], r[c]) } if (nn) { const v = mul(M, [nn[i], nn[i + 1], nn[i + 2]], 0), l = Math.hypot(...v) || 1; qn.set(v.map(x => x / l), i) } } P.push({ o, p, q, qn }) }
+  const N = new Document(); let sz = hi.map((h, i) => h - lo[i]); const rot = sz[2] > sz[0]; const items = []
+  for (const { o, p, q, qn } of P) { for (const A of [q, qn]) if (A) for (let i = 0; i < A.length; i += 3) { if (rot) { const x = A[i]; A[i] = A[i + 2]; A[i + 2] = -x } if (flip) { A[i] *= -1; A[i + 2] *= -1 } } items.push({ path: o.path, q, qn, p, M: o.M }) }
+  // écrit : un nœud par primitive, sans transformation
+  const det = m => m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5])
+  const buf = d.getRoot().listBuffers()[0] ?? d.createBuffer(); S.listChildren().forEach(c => S.removeChild(c))
+  for (const it of items) { const np = d.createPrimitive().setMaterial(it.p.getMaterial()).setAttribute('POSITION', d.createAccessor().setType('VEC3').setArray(it.q).setBuffer(buf)); if (it.qn) np.setAttribute('NORMAL', d.createAccessor().setType('VEC3').setArray(it.qn).setBuffer(buf)); const uv = it.p.getAttribute('TEXCOORD_0'); if (uv) np.setAttribute('TEXCOORD_0', uv); for (const s of ['TEXCOORD_1', 'TEXCOORD_2', 'COLOR_0']) { const u = it.p.getAttribute(s); if (u && s !== 'COLOR_0') np.setAttribute(s, u) } let ix = it.p.getIndices()?.getArray(); const n = it.q.length / 3; ix = ix ? Uint32Array.from(ix) : Uint32Array.from({ length: n }, (_, i) => i); if (det(it.M) < 0) for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t } np.setIndices(d.createAccessor().setType('SCALAR').setArray(ix).setBuffer(buf)); S.addChild(d.createNode(it.path.slice(0, 5).join(' < ')).setMesh(d.createMesh('m').addPrimitive(np))) }
+  d.getRoot().listAnimations().forEach(a => a.dispose()); d.getRoot().listSkins().forEach(a => a.dispose()); await d.transform(prune()); await io.write(`work/${k}.glb`, d); console.log(k, items.length, 'taille', sz.map(x => x.toFixed(2)).join(' '), 'rot', rot)
+}
