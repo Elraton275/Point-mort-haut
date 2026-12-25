@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { grain } from './env'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
 export type V3 = [number, number, number]
@@ -26,10 +27,11 @@ export const MAT = {
 }
 export type Mat = THREE.Material
 for (const [k, m] of Object.entries(MAT)) m.name = k
+for (const [k, a, e] of [['aluCast', .55, 420], ['iron', .7, 380], ['dark', .3, 600], ['black', .28, 700], ['plastic', .28, 700], ['rubber', .3, 500], ['heat', .4, 380], ['alu', .16, 900], ['body', .1, 800], ['friction', .5, 700], ['steel', .06, 900], ['carbon', .1, 900]] as const) grain(MAT[k], a, e)
 
 /* ---------- pièce sélectionnable ---------- */
 export interface PartMeta {
-  id: string; n?: string; explode: THREE.Vector3; step: number
+  id: string; n?: string; info?: { does: string; where: string; fails: string; r: string }; explode: THREE.Vector3; step: number
   /** coquille : coupée par le plan de coupe et rendue translucide en vue transparente */ shell: boolean
   /** masquée dans la vue mécanique */ skin: boolean
   /** mécanique ajoutée sous une vraie carrosserie : visible seulement quand on regarde dessous */ under?: boolean
@@ -155,6 +157,7 @@ export interface Assembly {
   flowSize: number
   update?: (s: Sim) => void
   /** le modèle a son propre compartiment moteur */ bay?: boolean
+  /** éloignement de caméra en vue éclatée */ exr?: number
   /** le pavillon est une pièce séparée, donc peignable à part */ roofPaint?: boolean
 }
 export function collect(root: THREE.Object3D) { const l: Part[] = []; root.traverse(o => { if (o.userData.part) l.push(o as Part) }); return l }

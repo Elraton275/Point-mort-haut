@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { applyGrain, DECORS, loadDecor, type Decor, type Env } from './env'
 import { MAT, v3, clamp, lerp, smooth, type Assembly, type Part } from './util'
 
 export type ViewMode = 'ext' | 'int' | 'meca' | 'xray' | 'coupe' | 'eclate' | 'dessous'
@@ -10,13 +11,16 @@ const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-m
 
 /** Scène unique, partagée par toutes les pages. React la pilote par méthodes, elle ne connaît rien de l'interface. */
 export class Stage {
-  r!: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(32, 1, .02, 60); ctl!: OrbitControls
+  r!: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(32, 1, .03, 220); ctl!: OrbitControls
   asm: Assembly | null = null; failed = false
   sel: Part | null = null; hov: Part | null = null; isolated: Part | null = null
   hidden = new Set<Part>(); open: Record<string, number> = {}; openT: Record<string, number> = {}
   explode = 0; explodeT = 0; step = 0; stepT = 0; ghost = false; skinOff = false; cut: number | null = null; cutAxis: 'x' | 'y' | 'z' = 'z'
   playing = !calm; rpm = 26; theta = .6; params: Record<string, number> = {}; flowsOn: Record<string, boolean> = {}
   autoRotate = false; pick = true; shift = 0
+  decor: Decor = (() => { try { const d = localStorage.getItem('pmh.decor') as Decor; return d && DECORS[d] ? d : 'atelier' } catch { return 'atelier' } })()
+  onDecor: (busy: boolean) => void = () => {}
+  private envs = new Map<Decor, Env>(); private studioT!: THREE.Texture; private sun!: THREE.DirectionalLight; private fill!: THREE.Group; private catcher!: THREE.Mesh; private env: Env | null = null; private envJob = 0
   onSelect: (p: Part | null) => void = () => {}; onHover: (p: Part | null, x: number, y: number) => void = () => {}; onFrame: (() => void) | null = null
   private host: HTMLElement | null = null; private ro!: ResizeObserver; private awake = 60; private last = 0; private cache = new Map<string, THREE.Material>(); private edges = new Map<THREE.Mesh, THREE.LineSegments>()
   private plane = new THREE.Plane(v3(0, 0, -1), 0); private tw: { p0: THREE.Vector3; p1: THREE.Vector3; t0: THREE.Vector3; t1: THREE.Vector3; k: number; d: number } | null = null
@@ -25,11 +29,12 @@ export class Stage {
 
   constructor() {
     try { this.r = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' }) } catch { this.failed = true; return }
-    const r = this.r; r.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.75 : 2)); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.localClippingEnabled = true
+    const r = this.r; r.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.75 : 2)); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.localClippingEnabled = true; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap
     r.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none'; r.domElement.setAttribute('role', 'img')
     this.ctl = new OrbitControls(this.cam, r.domElement); Object.assign(this.ctl, { enableDamping: true, dampingFactor: .08, rotateSpeed: .75, zoomSpeed: .9, panSpeed: .8, maxPolarAngle: Math.PI * .98 }); this.ctl.addEventListener('change', () => this.wake(8)); this.ctl.addEventListener('start', () => { this.tw = null; this.autoRotate = false })
-    this.scene.environment = this.studio(); this.scene.environmentIntensity = .95
-    const k = new THREE.DirectionalLight('#fff4e2', 1.5); k.position.set(3, 6, 4); const b = new THREE.DirectionalLight('#a9c4d6', .9); b.position.set(-5, 3, -4); const u = new THREE.DirectionalLight('#c4d0cc', 1.7); u.position.set(1, -5, 1.5); this.scene.add(k, b, u)
+    this.studioT = this.scene.environment = this.studio(); this.scene.environmentIntensity = 1
+    const k = this.sun = new THREE.DirectionalLight('#fff4e2', 1.4); k.castShadow = true; k.shadow.mapSize.setScalar(innerWidth < 800 ? 1024 : 2048); k.shadow.bias = -.0004; k.shadow.normalBias = .012; k.shadow.radius = 6
+    const b = new THREE.DirectionalLight('#a9c4d6', .5), u = new THREE.DirectionalLight('#c4d0cc', 1.1), q = this.fill = new THREE.Group(); b.position.set(-5, 3, -4); u.position.set(1, -5, 1.5); q.add(b, u); this.scene.add(k, k.target, q)
     this.buildFloor(); this.bind(r.domElement); this.ro = new ResizeObserver(() => this.resize()); requestAnimationFrame(this.loop)
   }
   private studio() {
@@ -47,7 +52,24 @@ export class Stage {
     const p: number[] = [], c: number[] = []; for (let i = 0; i < 180; i++) { const a = i / 180 * Math.PI * 2, m = i % 45 === 0, n = i % 5 === 0, r1 = 1 + (m ? .09 : n ? .05 : .022); p.push(Math.cos(a), 0, Math.sin(a), Math.cos(a) * r1, 0, Math.sin(a) * r1); const q = i === 0 ? ACC : new THREE.Color(m ? '#aeb8b2' : '#55605c'); c.push(q.r, q.g, q.b, q.r, q.g, q.b) }
     for (let k = 1; k < 5; k++) { p.push(1 + k * .02, 0, -.006 * k, 1.09, 0, -.0); c.push(ACC.r, ACC.g, ACC.b, ACC.r, ACC.g, ACC.b) }
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); this.dial = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: .75 })); this.dial.position.y = .002
-    g.add(D, this.shadow, this.dial); this.scene.add(g)
+    this.catcher = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: .5, transparent: true, depthWrite: false })); this.catcher.receiveShadow = true; this.catcher.position.y = .0015; this.catcher.renderOrder = -1
+    g.add(D, this.shadow, this.catcher, this.dial); this.scene.add(g)
+  }
+  /** change le décor photographié ; le studio neutre sert d'attente et de secours */
+  async setDecor(id: Decor) {
+    this.decor = id; try { localStorage.setItem('pmh.decor', id) } catch { /* stockage indisponible */ }
+    const j = ++this.envJob; if (this.failed) return; if (id === 'studio') { this.env = null; this.light(); this.onDecor(false); return }
+    let e = this.envs.get(id); if (!e) { this.onDecor(true); try { e = await loadDecor(this.r, id, innerWidth > 1000 && (this.r.capabilities.maxTextureSize ?? 0) >= 8192) } catch (x) { console.warn('Décor indisponible', x); if (j === this.envJob) { this.env = null; this.light(); this.onDecor(false) } return } for (const [k, o] of this.envs) if (this.envs.size > 1) { o.env.dispose(); o.fond?.dispose(); this.envs.delete(k) } this.envs.set(id, e) }
+    if (j !== this.envJob) return; this.env = e; this.light(); this.onDecor(false)
+  }
+  private plein = false
+  /** plein décor pour une voiture assemblée, fond flou et sombre pour les vues techniques et les organes */
+  private light() {
+    const e = this.env, d = DECORS[e?.id ?? 'studio'], a = this.asm, car = !!a?.key.startsWith('car'), plein = !!e && car && !this.tech(); this.plein = plein; const s = this.scene
+    this.envs.forEach(o => o.sol && s.remove(o.sol)); if (plein && e!.sol) s.add(e!.sol); s.environment = e?.env ?? this.studioT; s.environmentIntensity = !e ? 1 : plein ? .92 : .68; s.background = e && !plein ? e.fond : null; s.backgroundBlurriness = .42; s.backgroundIntensity = .2; this.r.toneMappingExposure = d.exp
+    this.sun.color.set(d.c); this.sun.intensity = d.i; this.fill.visible = !plein; const R = a?.radius ?? 2, c = a?.center ?? v3(), S = this.sun.shadow.camera, w = R * 1.35; this.sun.target.position.copy(c); this.sun.position.copy(c).addScaledVector(v3(...d.soleil).normalize(), R * 4); S.left = S.bottom = -w; S.right = S.top = w; S.near = R * .5; S.far = R * 8; S.updateProjectionMatrix(); this.sun.shadow.normalBias = R * .006
+    this.catcher.scale.set(R * 7, 1, R * 7); this.shadow.position.x = this.catcher.position.x = this.floor.children[0].position.x = car ? 0 : c.x; this.shadow.position.z = this.catcher.position.z = this.floor.children[0].position.z = car ? 0 : c.z; (this.catcher.material as THREE.ShadowMaterial).opacity = d.ombre; this.floor.children[0].visible = !plein; this.dial.visible = !e; (this.shadow.material as THREE.MeshBasicMaterial).opacity = plein ? .8 : .9
+    this.ctl.maxPolarAngle = plein ? Math.PI * .5 - .01 : Math.PI * .98; this.wake(20)
   }
   attach(h: HTMLElement) { if (this.failed) return; if (this.host) this.ro.unobserve(this.host); this.host = h; h.appendChild(this.r.domElement); this.ro.observe(h); this.resize(); this.wake(60) }
   detach(h: HTMLElement) { if (this.host === h && !this.failed) { this.ro.unobserve(h); this.r.domElement.remove(); this.host = null } }
@@ -62,7 +84,7 @@ export class Stage {
     if (!o.keep) { this.explode = this.explodeT = this.step = this.stepT = 0; this.open = {}; this.openT = {}; this.ghost = this.skinOff = false; this.cut = null; this.flowsOn = {}; this.params = {} }
     this.scene.add(a.root); this.floor.position.y = a.floor
     const car = a.key.startsWith('car'); this.floor.scale.setScalar(1); const R = a.radius; this.floor.children[0].scale.set(R * 3.4, 1, R * 3.4); this.shadow.scale.set(car ? R * 2.55 : R * 2, 1, car ? R * 1.25 : R * 1.3); this.dial.scale.setScalar(car ? R * 1.28 : R * 1.35)
-    this.buildFlows(); this.applyAll(); this.place(); if (!o.keep) this.view(o.view ?? 'hero', true); this.wake(60)
+    a.root.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.name !== 'gaz') { const t = (m.material as THREE.Material).transparent; m.castShadow = !t; m.receiveShadow = !t } }); if (!this.env && this.decor !== 'studio') this.setDecor(this.decor); this.buildFlows(); this.applyAll(); this.place(); this.light(); if (!o.keep) this.view(o.view ?? 'hero', true); this.wake(60)
   }
   private buildFlows() {
     const a = this.asm!, kinds = ['huile', 'eau', 'air', 'gaz'] as const, g = new THREE.SphereGeometry(a.flowSize, 7, 5)
@@ -72,9 +94,10 @@ export class Stage {
   private mat(b: THREE.Material, g: boolean, c: boolean, h: number) {
     if (!g && !c && !h) return b
     const k = b.uuid + +g + +c + h; let m = this.cache.get(k); if (m) return m
-    m = b.clone(); const s = m as THREE.MeshPhysicalMaterial
+    m = b.clone(); m.userData = { ...b.userData }; const s = m as THREE.MeshPhysicalMaterial
     if (g) { s.transparent = true; s.opacity = b.name.startsWith('glass') ? .06 : .11; s.depthWrite = false; s.metalness = .1; s.roughness = .35; if (s.color) s.color.lerp(new THREE.Color('#cfdad4'), .55); s.clearcoat = 0 }
     if (c) { s.clippingPlanes = [this.plane]; s.onBeforeCompile = q => { q.fragmentShader = q.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\nif(!gl_FrontFacing)gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.42,.075,.05),.8);') }; s.customProgramCacheKey = () => 'cut' }
+    applyGrain(m)
     if (h && s.emissive) { s.emissive = ACC.clone(); s.emissiveIntensity = h === 2 ? .13 : .07; if (g) s.opacity = .4 }
     this.cache.set(k, m); return m
   }
@@ -84,12 +107,12 @@ export class Stage {
   private apply(p: Part) {
     const a0 = this.asm!, d = p.userData.part, iso = this.isolated, g = !iso && ((this.ghost && d.shell) || ((this.skinOff || (this.lastView === 'dessous' && a0.key.startsWith('car'))) && d.id === 'coque')), c = this.cut !== null && d.shell && !iso, h = this.sel === p ? 2 : this.hov === p ? 1 : 0
     p.userData.hot = h > 0; p.userData.ghost = g; p.userData.cutOn = c
-    p.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || m.name === 'gaz') return; m.userData.base ??= m.material; m.material = this.mat(m.userData.base, g, c, h) })
+    p.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || m.name === 'gaz') return; m.userData.base ??= m.material; m.material = this.mat(m.userData.base, g, c, h); m.castShadow = !g && !(m.userData.base as THREE.Material).transparent })
     const st = this.step > 0 ? smooth(this.step - d.step + 1) : 0
     const tech = this.tech(), seen = this.sel === p || !(d.under && !tech) && !(d.own && tech)
     p.visible = iso ? iso === p : seen && !this.hidden.has(p) && !(this.skinOff && (d.skin || CAB.has(d.id))) && st < .995
   }
-  applyAll() { this.asm?.parts.forEach(p => this.apply(p)); this.asm?.root.traverse(o => { if (o.name === 'gaz') o.visible = !this.isolated && !(this.step > 11.5 && this.asm!.key.startsWith('moteur')) && !this.asm!.key.startsWith('car') || (o.name === 'gaz' && !this.isolated && this.ghost) }); this.wake() }
+  applyAll() { if (this.asm && !this.failed && this.env && this.plein !== (this.asm.key.startsWith('car') && !this.tech())) this.light(); this.asm?.parts.forEach(p => this.apply(p)); this.asm?.root.traverse(o => { if (o.name === 'gaz') o.visible = !this.isolated && !(this.step > 11.5 && this.asm!.key.startsWith('moteur')) && !this.asm!.key.startsWith('car') || (o.name === 'gaz' && !this.isolated && this.ghost) }); this.wake() }
   refreshMaterials() { this.cache.forEach(m => m.dispose()); this.cache.clear(); this.applyAll() }
   private clearHi() { this.edges.forEach(l => { l.removeFromParent(); l.geometry.dispose() }); this.edges.clear() }
   private hi() {
@@ -128,9 +151,9 @@ export class Stage {
   /* ---- caméra ---- */
   lastView = 'hero'
   private fit(r: number) { const f = THREE.MathUtils.degToRad(this.cam.fov) / 2, h = Math.atan(Math.tan(f) * this.cam.aspect); return r / Math.sin(Math.min(f, h)) }
-  go(p: THREE.Vector3, t: THREE.Vector3, now = false, d = .95) { if (this.failed) return; this.ctl.minDistance = 0; this.ctl.maxDistance = 40; if (now || calm) { this.cam.position.copy(p); this.ctl.target.copy(t); this.tw = null; this.ctl.update() } else this.tw = { p0: this.cam.position.clone(), p1: p, t0: this.ctl.target.clone(), t1: t, k: 0, d }; this.wake(60) }
+  go(p: THREE.Vector3, t: THREE.Vector3, now = false, d = .95) { if (this.failed) return; this.ctl.minDistance = 0; this.ctl.maxDistance = this.asm?.key.startsWith('car') ? 14 : 40; if (now || calm) { this.cam.position.copy(p); this.ctl.target.copy(t); this.tw = null; this.ctl.update() } else this.tw = { p0: this.cam.position.clone(), p1: p, t0: this.ctl.target.clone(), t1: t, k: 0, d }; this.wake(60) }
   view(n: string, now = false) {
-    const a = this.asm; if (!a || this.failed) return; const k = this.tech(); this.lastView = n; if (k !== this.tech()) this.applyAll(); const car = a.key.startsWith('car'), c = a.center.clone(), ex = this.explodeT > .5 ? 1.45 : 1
+    const a = this.asm; if (!a || this.failed) return; const k = this.tech(); this.lastView = n; if (k !== this.tech()) this.applyAll(); const car = a.key.startsWith('car'), c = a.center.clone(), ex = this.explodeT > .5 ? a.exr ?? 1.45 : 1
     const D = this.fit(a.radius * (car ? lerp(.96, .68, clamp((this.cam.aspect - 1) / .75, 0, 1)) * (this.shift ? 1.2 : 1) : .92)) * ex, dir: Record<string, THREE.Vector3> = { hero: car ? v3(.8, .3, .72) : v3(.72, .42, .78), arriere: v3(-.85, .3, .62), profil: v3(0, .08, 1), face: v3(1, .1, .001), dessus: v3(.001, 1, .02), dessous: v3(.35, -.85, .5), gauche: v3(.5, .35, -.85) }
     if (n === 'int') { const s = a as Assembly & { surf?: { v: { shape: { cowl: number; doorF: number } }; H: number; x: (d: number) => number } }; if (s.surf) { const q = s.surf, x = q.x(q.v.shape.doorF + .95); this.go(v3(x - .62, q.H - .2, .03), v3(x + .1, q.H - .42, -.03), now); return } }
     this.go(c.clone().addScaledVector((dir[n] ?? dir.hero).clone().normalize(), D), c, now)

@@ -39,7 +39,7 @@ Moteur 3D, démontage, banc, compatibilités et pannes sont alors dérivés auto
 
 ## Limites connues
 
-Carrosseries et implantations simplifiées, organes détaillés génériques, estimations de puissance non mesurées, dix véhicules. Le détail est affiché dans la page Sources du site.
+Carrosseries et implantations simplifiées, organes détaillés génériques, estimations de puissance non mesurées, dix véhicules démontables. Le détail est affiché dans la page Sources du site.
 
 ## Les dix voitures
 
@@ -51,9 +51,16 @@ Carrosseries et implantations simplifiées, organes détaillés génériques, es
 
 Les modèles sont sous CC BY 4.0 selon leur page d'origine. Garder les crédits visibles. L'origine réelle de certains modèles n'est pas vérifiable : usage privé recommandé.
 
+## Autowiki et bibliothèque 3D
+
+- `src/data/wiki.ts` : marques, modèles, articles, photos et crédits lus en direct sur Wikipédia (API MediaWiki publique), nettoyés avant affichage. Rien n'est stocké.
+- `src/three/biblio.ts`, `public/biblio.json` : 375 voitures chargées à la demande depuis le dépôt GitHub pedrosoandre/carros, figé sur une révision. `r` = modèle à retourner, `l` = longueur en mètres. Vignettes dans `public/biblio/`.
+- `src/three/vrai.ts`, `public/organes/` : moteurs et organes modélisés par des tiers. `src/data/i4.json` : cinématique et noms des 211 pièces (Engine Atlas).
+- `src/three/env.ts`, `public/env/` : décors photographiés Poly Haven (CC0).
+
 ## Site en ligne
 
-GitHub Pages sert la racine de la branche `main` : `index.html`, `assets/`, `cars/` et `models/` sont générés, ne pas les modifier à la main. Le code est dans `code-source/` (les chemins cités plus haut partent de ce dossier). Pour régénérer :
+GitHub Pages sert la racine de la branche `main` : `index.html`, `assets/`, `cars/`, `models/`, `env/`, `organes/`, `biblio/` et `biblio.json` sont générés, ne pas les modifier à la main. Le code est dans `code-source/` (les chemins cités plus haut partent de ce dossier). Pour régénérer :
 
 ```
 cd code-source

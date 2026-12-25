@@ -1,5 +1,5 @@
-export type Subject = 'car' | 'reel' | 'moteur' | 'turbo' | 'boite' | 'differentiel' | 'frein' | 'suspension'
-export interface Preset { s: Subject; view?: string; ghost?: boolean; cut?: number; rpm?: number; flow?: string[]; step?: number; explode?: number; sel?: string; mode?: string; auto?: boolean }
+export type Subject = 'car' | 'reel' | 'vrai' | 'moteur' | 'turbo' | 'boite' | 'differentiel' | 'frein' | 'suspension'
+export interface Preset { s: Subject; view?: string; ghost?: boolean; cut?: number; rpm?: number; flow?: string[]; step?: number; explode?: number; sel?: string; mode?: string; auto?: boolean; vrai?: string }
 export interface Lesson { id: string; t: string; txt: string[]; essai: string; p: Preset }
 export interface Quiz { q: string; o: string[]; a: number; x: string }
 export interface Module { id: string; t: string; d: string; lessons: Lesson[]; quiz: Quiz[]; find: string[]; badge: string }
